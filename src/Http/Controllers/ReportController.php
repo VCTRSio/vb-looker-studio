@@ -1,0 +1,156 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Vctrs\Plugins\VbLookerStudio\Http\Controllers;
+
+use App\Audit\AuditContext;
+use App\Http\Controllers\Controller;
+use App\Support\ApiResponse;
+use App\Support\TenantContext;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Vctrs\Plugins\VbLookerStudio\Http\Requests\ReorderReportsRequest;
+use Vctrs\Plugins\VbLookerStudio\Http\Requests\StoreReportRequest;
+use Vctrs\Plugins\VbLookerStudio\Http\Requests\UpdateReportRequest;
+use Vctrs\Plugins\VbLookerStudio\Models\LookerStudioReport;
+
+/**
+ * JSON /api/v1/looker-studio surface for the extracted plugin. The former Inertia
+ * index/manage render methods are gone — the plugin ships an ESM module UI that
+ * fetches these enveloped endpoints via the @vctrs/plugin-ui client kit. Every
+ * response is the canonical ApiResponse envelope; mutations that previously
+ * returned back()/redirect() now return ApiResponse::success(...).
+ */
+class ReportController extends Controller
+{
+    /**
+     * GET /api/v1/looker-studio/reports — the active reports for this rooftop
+     * (was Inertia index/manage). Tenant-scoped by the model's BelongsToTenant scope.
+     */
+    public function list(): JsonResponse
+    {
+        return ApiResponse::success(['reports' => $this->activeReports()]);
+    }
+
+    public function store(StoreReportRequest $r): JsonResponse
+    {
+        $uid = app(TenantContext::class)->userId();
+
+        $report = DB::transaction(function () use ($r, $uid) {
+            AuditContext::tag('looker_studio.createReport');
+
+            return LookerStudioReport::create([
+                'name' => $r->name,
+                'embed_url' => $r->embedUrl,
+                'description' => $r->description,
+                'category' => $r->category,
+                'display_order' => (int) ($r->displayOrder ?? 0),
+                'created_by' => $uid,
+            ]);
+        });
+
+        return ApiResponse::success($this->present($report), 201);
+    }
+
+    public function update(UpdateReportRequest $r, string $id): JsonResponse
+    {
+        $uid = app(TenantContext::class)->userId();
+
+        $report = DB::transaction(function () use ($r, $id, $uid) {
+            AuditContext::tag('looker_studio.updateReport');
+
+            $report = LookerStudioReport::query()->whereNull('deleted_at')->lockForUpdate()->findOrFail($id);
+
+            $report->update([
+                'name' => $r->name,
+                'embed_url' => $r->embedUrl,
+                'description' => $r->description,
+                'category' => $r->category,
+                'display_order' => (int) ($r->displayOrder ?? $report->display_order),
+                'edited_at' => now(),
+                'edited_by_id' => $uid,
+                'edit_count' => $report->edit_count + 1,
+            ]);
+
+            return $report;
+        });
+
+        return ApiResponse::success($this->present($report));
+    }
+
+    public function destroy(Request $r, string $id): JsonResponse
+    {
+        $uid = app(TenantContext::class)->userId();
+
+        DB::transaction(function () use ($r, $id, $uid) {
+            AuditContext::tag('looker_studio.softDeleteReport');
+
+            $report = LookerStudioReport::query()->whereNull('deleted_at')->lockForUpdate()->findOrFail($id);
+
+            $report->update([
+                'deleted_at' => now(),
+                'deleted_by_id' => $uid,
+                'delete_reason' => $r->input('reason'),
+            ]);
+        });
+
+        return ApiResponse::success(['id' => $id]);
+    }
+
+    /**
+     * Bulk-update display_order for a list of reports (drag-to-reorder).
+     * Each update is tenant-scoped, so ids from another tenant are silently
+     * ignored. Returns the number of ids submitted.
+     */
+    public function reorder(ReorderReportsRequest $r): JsonResponse
+    {
+        $order = $r->input('order', []);
+
+        DB::transaction(function () use ($order) {
+            AuditContext::tag('looker_studio.reorderReports');
+
+            foreach ($order as $entry) {
+                LookerStudioReport::query()
+                    ->whereNull('deleted_at')
+                    ->where('id', $entry['reportId'])
+                    ->update([
+                        'display_order' => (int) $entry['displayOrder'],
+                        'updated_at' => now(),
+                    ]);
+            }
+        });
+
+        return ApiResponse::success(['reordered' => count($order)]);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function activeReports(): array
+    {
+        return LookerStudioReport::query()
+            ->whereNull('deleted_at')
+            ->orderBy('display_order')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (LookerStudioReport $r) => $this->present($r))
+            ->all();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function present(LookerStudioReport $r): array
+    {
+        return [
+            'id' => $r->id,
+            'name' => $r->name,
+            'description' => $r->description,
+            'category' => $r->category,
+            'embed_url' => $r->embed_url,
+            'display_order' => $r->display_order,
+        ];
+    }
+}

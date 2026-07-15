@@ -1,0 +1,31 @@
+{
+  "id": "vb-looker-studio",
+  "slug": "vb-looker-studio",
+  "name": "Looker Studio",
+  "version": "1.0.0",
+  "description": "Embed Looker Studio reports directly in your dashboard.",
+  "author": "Carmelo Santana",
+  "visibility": "first_party",
+  "status": "published",
+  "enabledByDefault": true,
+  "provider": "Vctrs\\Plugins\\VbLookerStudio\\LookerStudioServiceProvider",
+  "engines": { "vctrbase": "^1.0.0" },
+  "uiMode": "module",
+  "ui": {
+    "entry": "dist/entry.js",
+    "nav": [{ "key": "looker-studio", "label": "Looker Studio", "path": "/dashboard/plugins/vb-looker-studio/view" }],
+    "routes": [{ "route": "/dashboard/plugins/vb-looker-studio/view", "title": "Looker Studio" }]
+  },
+  "permissions": [
+    "looker-studio.view.rooftop",
+    "looker-studio.manage.rooftop",
+    "looker-studio.admin.manage.rooftop"
+  ],
+  "nav": [
+    { "key": "looker-studio", "label": "Looker Studio", "href": "/dashboard/plugins/vb-looker-studio/view", "icon": "barChart" }
+  ],
+  "widgets": [
+    { "key": "looker-studio.reportCount", "title": "Looker Studio reports", "permission": "looker-studio.view.rooftop" }
+  ],
+  "distribution": "extracted"
+}
