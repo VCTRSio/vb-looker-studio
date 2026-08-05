@@ -22,6 +22,14 @@ type PluginModule = {
   mount(el: HTMLElement, host: Host, props: any): (() => void) | void;
 };
 
+interface ReportLink {
+  targetType: string;
+  targetId: string;
+  relation: string;
+  label: string | null;
+  deepLinkUrl: string | null;
+}
+
 interface Report {
   id: string;
   name: string;
@@ -29,6 +37,8 @@ interface Report {
   category: string | null;
   embed_url: string;
   display_order: number;
+  links?: ReportLink[];
+  filter_param?: string | null;
 }
 
 type View = { name: 'list' } | { name: 'manage' };
@@ -123,6 +133,12 @@ const plugin: PluginModule = {
       const [activeId, setActiveId] = R.useState<string>('');
       const effectiveId = activeId || reports[0]?.id || '';
       const active = reports.find((r) => r.id === effectiveId);
+      // Overrides the iframe src when the operator opens a report pre-filtered by a
+      // linked entity's deep-link. Reset whenever the active report changes.
+      const [contextUrl, setContextUrl] = R.useState<string | null>(null);
+      R.useEffect(() => {
+        setContextUrl(null);
+      }, [effectiveId]);
 
       if (loading) return R.createElement(Loading, null);
 
@@ -199,9 +215,33 @@ const plugin: PluginModule = {
           R.Fragment,
           null,
           active.description && R.createElement('p', { style: { fontSize: 14, opacity: 0.7 } }, active.description),
+          // Linked entities: labelled badges + optional "open pre-filtered" affordances.
+          (active.links ?? []).some((l) => l.label !== null) && R.createElement(
+            'div',
+            { 'data-testid': 'ls-active-links', style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+            (active.links ?? [])
+              .filter((l) => l.label !== null)
+              .map((l) =>
+                R.createElement(
+                  'span',
+                  { key: l.targetType + ':' + l.targetId, style: { display: 'inline-flex', alignItems: 'center', gap: 4 } },
+                  R.createElement(Badge, { variant: 'secondary' }, l.label),
+                  l.deepLinkUrl && R.createElement(
+                    Button,
+                    {
+                      variant: 'ghost', size: 'sm',
+                      title: `View for ${l.label}`,
+                      onClick: () => setContextUrl(l.deepLinkUrl),
+                      style: { display: 'inline-flex', alignItems: 'center', gap: 4 },
+                    },
+                    R.createElement(IconExternalLink, null), `View for ${l.label}`,
+                  ),
+                ),
+              ),
+          ),
           // Sandbox the embed so a malicious URL cannot navigate the parent or read its cookies.
           R.createElement('iframe', {
-            src: active.embed_url,
+            src: contextUrl || active.embed_url,
             title: active.name,
             allowFullScreen: true,
             sandbox: 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms',
@@ -212,22 +252,139 @@ const plugin: PluginModule = {
       );
     }
 
+    // ── Entity-link section (edit mode only) ─────────────────────────────────────
+    // Picker + removable chips for one relation, backed by a guarded host seam. If the
+    // seam is unavailable the target endpoint returns an empty list and the whole section
+    // renders nothing (nothing to link against).
+    type LinkKind = 'inventory' | 'staff';
+    function LinkSection({ editing, reload, kind }: { editing: Report; reload: () => void; kind: LinkKind }) {
+      const cfg =
+        kind === 'inventory'
+          ? {
+              endpoint: '/link-targets/inventory',
+              listKey: 'vehicles',
+              targetType: 'inventory.vehicle',
+              relation: 'about',
+              title: 'Linked inventory',
+              testid: 'link-select-inventory',
+              placeholder: 'Link a vehicle…',
+              idOf: (o: any) => o.vin as string,
+              labelOf: (o: any) => o.label as string,
+            }
+          : {
+              endpoint: '/link-targets/staff',
+              listKey: 'employees',
+              targetType: 'staff.employee',
+              relation: 'stewarded_by',
+              title: 'Stewards',
+              testid: 'link-select-staff',
+              placeholder: 'Assign a steward…',
+              idOf: (o: any) => o.id as string,
+              labelOf: (o: any) => o.display_name as string,
+            };
+
+      const [options, setOptions] = R.useState<any[]>([]);
+      R.useEffect(() => {
+        let alive = true;
+        apiGet<Record<string, any[]>>(cfg.endpoint, api)
+          .then((d) => {
+            if (alive) setOptions((d?.[cfg.listKey] ?? []) as any[]);
+          })
+          .catch(() => {
+            if (alive) setOptions([]);
+          });
+        return () => {
+          alive = false;
+        };
+      }, [editing.id]);
+
+      // Seam unavailable → nothing to link against → hide the section entirely.
+      if (options.length === 0) return null;
+
+      const current = (editing.links ?? []).filter((l) => l.relation === cfg.relation);
+
+      function add(targetId: string) {
+        if (!targetId) return;
+        api
+          .post(`/reports/${editing.id}/links`, { targetType: cfg.targetType, targetId })
+          .then(() => reload())
+          .catch(() => undefined);
+      }
+      function remove(targetId: string) {
+        api
+          .delete(`/reports/${editing.id}/links`, { data: { targetType: cfg.targetType, targetId } })
+          .then(() => reload())
+          .catch(() => undefined);
+      }
+
+      return R.createElement(
+        'div',
+        null,
+        R.createElement('label', { style: labelStyle() }, cfg.title),
+        current.length > 0 && R.createElement(
+          'div',
+          { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 } },
+          current.map((l) =>
+            R.createElement(
+              'span',
+              {
+                key: l.targetId,
+                style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, padding: '2px 6px', border: '1px solid rgba(128,128,128,0.35)', borderRadius: 999 },
+              },
+              l.label ?? l.targetId,
+              R.createElement(
+                'button',
+                {
+                  type: 'button',
+                  'aria-label': `Remove ${l.label ?? l.targetId}`,
+                  onClick: () => remove(l.targetId),
+                  style: { border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 14, lineHeight: 1, padding: 0 },
+                },
+                '×',
+              ),
+            ),
+          ),
+        ),
+        R.createElement(
+          'select',
+          {
+            'data-testid': cfg.testid,
+            value: '',
+            onChange: (e: any) => add(e.target.value),
+            style: inputStyle(),
+          },
+          R.createElement('option', { value: '' }, cfg.placeholder),
+          options.map((o) =>
+            R.createElement('option', { key: cfg.idOf(o), value: cfg.idOf(o) }, cfg.labelOf(o)),
+          ),
+        ),
+      );
+    }
+
     // ── Manage view (was LookerStudio/Manage — CRUD) ─────────────────────────────
     function ManageView({ nav }: { nav: (v: View) => void }) {
       const { reports, error, loading, reload } = useReports();
       const [editing, setEditing] = R.useState<Report | null>(null);
-      const [form, setForm] = R.useState({ name: '', embedUrl: '', category: '', description: '', displayOrder: 0 });
+      const [form, setForm] = R.useState({ name: '', embedUrl: '', category: '', description: '', displayOrder: 0, filterParam: '' });
       const [busy, setBusy] = R.useState(false);
       const [formError, setFormError] = R.useState<string | null>(null);
 
+      // After a link add/remove reloads /reports, refresh the editing snapshot so the
+      // chips read from the freshly-resolved `links` array rather than a stale copy.
+      R.useEffect(() => {
+        if (!editing) return;
+        const fresh = reports.find((r) => r.id === editing.id);
+        if (fresh && fresh !== editing) setEditing(fresh);
+      }, [reports]);
+
       function startEdit(r: Report) {
         setEditing(r);
-        setForm({ name: r.name, embedUrl: r.embed_url, category: r.category ?? '', description: r.description ?? '', displayOrder: r.display_order });
+        setForm({ name: r.name, embedUrl: r.embed_url, category: r.category ?? '', description: r.description ?? '', displayOrder: r.display_order, filterParam: r.filter_param ?? '' });
         setFormError(null);
       }
       function resetForm() {
         setEditing(null);
-        setForm({ name: '', embedUrl: '', category: '', description: '', displayOrder: 0 });
+        setForm({ name: '', embedUrl: '', category: '', description: '', displayOrder: 0, filterParam: '' });
         setFormError(null);
       }
       function set<K extends keyof typeof form>(k: K, v: (typeof form)[K]) {
@@ -245,6 +402,7 @@ const plugin: PluginModule = {
           description: form.description || null,
           category: form.category || null,
           displayOrder: Number(form.displayOrder) || 0,
+          filterParam: form.filterParam || null,
         };
         const req = editing ? api.put(`/reports/${editing.id}`, payload) : api.post('/reports', payload);
         req
@@ -340,7 +498,12 @@ const plugin: PluginModule = {
                 R.createElement('div', null,
                   R.createElement('label', { style: labelStyle() }, 'Embed URL *'),
                   R.createElement('input', { value: form.embedUrl, onChange: (e: any) => set('embedUrl', e.target.value), placeholder: 'https://lookerstudio.google.com/embed/reporting/…', required: true, style: inputStyle() }),
-                  R.createElement('p', { style: { fontSize: 12, opacity: 0.7, marginTop: 4 } }, 'In Looker Studio: Share → Embed report → copy the src URL from the iframe code.'),
+                  R.createElement('p', { style: { fontSize: 12, opacity: 0.7, marginTop: 4 } }, 'In Looker Studio: Share → Embed report. Paste the full <iframe> snippet or a share link — it is normalized to the canonical embed URL.'),
+                ),
+                R.createElement('div', null,
+                  R.createElement('label', { style: labelStyle() }, 'Filter parameter'),
+                  R.createElement('input', { value: form.filterParam, onChange: (e: any) => set('filterParam', e.target.value), placeholder: 'e.g. vin', style: inputStyle() }),
+                  R.createElement('p', { style: { fontSize: 12, opacity: 0.7, marginTop: 4 } }, 'Looker report URL-parameter name; linked reports open pre-filtered by it.'),
                 ),
                 R.createElement(
                   'div',
@@ -358,6 +521,8 @@ const plugin: PluginModule = {
                   R.createElement('label', { style: labelStyle() }, 'Description'),
                   R.createElement('textarea', { rows: 3, value: form.description, onChange: (e: any) => set('description', e.target.value), style: inputStyle() }),
                 ),
+                editing && R.createElement(LinkSection, { editing, reload, kind: 'inventory' }),
+                editing && R.createElement(LinkSection, { editing, reload, kind: 'staff' }),
                 formError && R.createElement('p', { style: { fontSize: 13, color: 'crimson' } }, formError),
                 R.createElement(
                   'div',
