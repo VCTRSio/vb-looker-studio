@@ -11,6 +11,7 @@ use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Vctrs\Plugins\VbLookerStudio\Http\Controllers\Concerns\LinksReports;
 use Vctrs\Plugins\VbLookerStudio\Http\Requests\ReorderReportsRequest;
 use Vctrs\Plugins\VbLookerStudio\Http\Requests\StoreReportRequest;
 use Vctrs\Plugins\VbLookerStudio\Http\Requests\UpdateReportRequest;
@@ -25,6 +26,8 @@ use Vctrs\Plugins\VbLookerStudio\Models\LookerStudioReport;
  */
 class ReportController extends Controller
 {
+    use LinksReports;
+
     /**
      * GET /api/v1/looker-studio/reports — the active reports for this rooftop
      * (was Inertia index/manage). Tenant-scoped by the model's BelongsToTenant scope.
@@ -36,7 +39,8 @@ class ReportController extends Controller
 
     public function store(StoreReportRequest $r): JsonResponse
     {
-        $uid = app(TenantContext::class)->userId();
+        $ctx = app(TenantContext::class);
+        $uid = $ctx->userId();
 
         $report = DB::transaction(function () use ($r, $uid) {
             AuditContext::tag('looker_studio.createReport');
@@ -51,12 +55,15 @@ class ReportController extends Controller
             ]);
         });
 
+        $this->fireReportFeed($report, 'looker-studio.report.connected', "Report connected: {$report->name}", $ctx);
+
         return ApiResponse::success($this->present($report), 201);
     }
 
     public function update(UpdateReportRequest $r, string $id): JsonResponse
     {
-        $uid = app(TenantContext::class)->userId();
+        $ctx = app(TenantContext::class);
+        $uid = $ctx->userId();
 
         $report = DB::transaction(function () use ($r, $id, $uid) {
             AuditContext::tag('looker_studio.updateReport');
@@ -77,14 +84,17 @@ class ReportController extends Controller
             return $report;
         });
 
+        $this->fireReportFeed($report, 'looker-studio.report.updated', "Report updated: {$report->name}", $ctx);
+
         return ApiResponse::success($this->present($report));
     }
 
     public function destroy(Request $r, string $id): JsonResponse
     {
-        $uid = app(TenantContext::class)->userId();
+        $ctx = app(TenantContext::class);
+        $uid = $ctx->userId();
 
-        DB::transaction(function () use ($r, $id, $uid) {
+        DB::transaction(function () use ($r, $id, $uid, $ctx) {
             AuditContext::tag('looker_studio.softDeleteReport');
 
             $report = LookerStudioReport::query()->whereNull('deleted_at')->lockForUpdate()->findOrFail($id);
@@ -94,6 +104,8 @@ class ReportController extends Controller
                 'deleted_by_id' => $uid,
                 'delete_reason' => $r->input('reason'),
             ]);
+
+            $this->unlinkAllEdges($ctx, (string) $report->id);
         });
 
         return ApiResponse::success(['id' => $id]);

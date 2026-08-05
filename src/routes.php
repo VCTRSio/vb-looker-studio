@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Vctrs\Plugins\VbLookerStudio\Http\Controllers\LinkTargetController;
 use Vctrs\Plugins\VbLookerStudio\Http\Controllers\ReportAdminController;
 use Vctrs\Plugins\VbLookerStudio\Http\Controllers\ReportController;
 
@@ -21,6 +22,16 @@ Route::middleware(['web', 'session-api'])->prefix('api/v1/looker-studio')->name(
         ->middleware('can:looker-studio.manage.rooftop')->where('id', '[0-9a-f-]{36}')->name('reports.update');
     Route::delete('/reports/{id}', [ReportController::class, 'destroy'])
         ->middleware('can:looker-studio.manage.rooftop')->where('id', '[0-9a-f-]{36}')->name('reports.destroy');
+
+    // Cross-plugin link targets (optional seams — empty when the sibling is disabled).
+    Route::get('/link-targets/inventory', [LinkTargetController::class, 'inventory'])
+        ->middleware('can:looker-studio.manage.rooftop')->name('link-targets.inventory');
+    Route::get('/link-targets/staff', [LinkTargetController::class, 'staff'])
+        ->middleware('can:looker-studio.manage.rooftop')->name('link-targets.staff');
+    Route::post('/reports/{id}/links', [LinkTargetController::class, 'attach'])
+        ->middleware('can:looker-studio.manage.rooftop')->where('id', '[0-9a-f-]{36}')->name('reports.links.attach');
+    Route::delete('/reports/{id}/links', [LinkTargetController::class, 'detach'])
+        ->middleware('can:looker-studio.manage.rooftop')->where('id', '[0-9a-f-]{36}')->name('reports.links.detach');
 
     Route::put('/reports/{id}/admin', [ReportAdminController::class, 'update'])
         ->middleware('can:looker-studio.admin.manage.rooftop')->where('id', '[0-9a-f-]{36}')->name('reports.admin.update');
