@@ -2,6 +2,36 @@
 
 All notable changes to Looker Studio are documented here.
 
+## [1.1.0] - 2026-08-05
+
+### Added
+- Contextual entity linking — reports can be linked to inventory vehicles
+  (`about`) and staff stewards (`stewarded_by`) via the host
+  `EntityReferenceService`, through guarded optional sibling directory seams
+  (`InventoryDirectory` / `StaffDirectory`); links are attached / detached from
+  the report management view (`POST`/`DELETE /reports/{id}/links`), gated
+  `looker-studio.manage.rooftop`.
+- `FeedEventRequested` activity-feed events fired best-effort on report connect
+  (`looker-studio.report.connected`) and update (`looker-studio.report.updated`).
+- Contextual deep-link — an optional `filter_param` (the Looker report
+  URL-parameter name) lets a linked report open pre-filtered by the entity it is
+  about, via Looker's `params={...}` mechanism (the linked entity's id — VIN or
+  employee id — is injected at read time).
+- Guided embed capture — the embed field now accepts a pasted `<iframe>` snippet
+  or a Looker/Data Studio share link, normalized to the canonical embed URL
+  before the unchanged strict validation.
+- Widget drill-through — the `looker-studio.reportCount` widget gains a `route`
+  so it links through to the report view.
+
+### Changed
+- The reports read (`GET /reports`) now carries a `links` array
+  (`{targetType, targetId, relation, label, deepLinkUrl}`) and `filter_param`
+  per report; `label` and `deepLinkUrl` are resolved at read time (a single
+  batched edge lookup) and are null when unresolved / no filter param.
+- The embed URL field accepts an iframe snippet or share link, normalized to the
+  canonical embed URL before the (unchanged) strict host/shape validation — a
+  foreign host or malformed shape still fails validation.
+
 ## [1.0.0] - 2026-07-15
 
 ### Added

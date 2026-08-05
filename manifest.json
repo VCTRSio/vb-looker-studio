@@ -2,7 +2,7 @@
   "id": "vb-looker-studio",
   "slug": "vb-looker-studio",
   "name": "Looker Studio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Embed Looker Studio reports directly in your dashboard.",
   "author": "Angus Fox",
   "visibility": "first_party",
