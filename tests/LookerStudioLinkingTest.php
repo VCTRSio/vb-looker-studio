@@ -150,3 +150,20 @@ it('unlinks all edges when a report is soft-deleted', function () {
     $this->actingAs($user)->deleteJson("/api/v1/looker-studio/reports/{$reportId}")->assertOk();
     expect(lsEdges($reportId))->toBe([]);
 });
+
+it('unlinks all edges when a report is soft-deleted via the admin path', function () {
+    $user = lsFeatureUser();
+    lsFakeInventory();
+    $reportId = lsMakeReport($user);
+    $this->actingAs($user)->postJson("/api/v1/looker-studio/reports/{$reportId}/links", ['targetType' => 'inventory.vehicle', 'targetId' => '1HGCM82633A004352'])->assertOk();
+    expect(lsEdges($reportId))->toHaveCount(1)
+        ->and(lsEdges($reportId)[0]['relation'])->toBe(LookerRelation::ABOUT);
+
+    // Admin route requires looker-studio.admin.manage.rooftop (rooftop_owner carries it).
+    $this->actingAs($user)->deleteJson("/api/v1/looker-studio/reports/{$reportId}/admin")->assertOk();
+
+    // Report is gone from the active list AND the edge is fully removed.
+    $ids = collect($this->actingAs($user)->getJson('/api/v1/looker-studio/reports')->json('data.reports'))->pluck('id')->all();
+    expect($ids)->not->toContain($reportId);
+    expect(lsEdges($reportId))->toBe([]);
+});

@@ -4,11 +4,31 @@ declare(strict_types=1);
 
 namespace Vctrs\Plugins\VbLookerStudio\Http\Controllers;
 
+use App\Support\TenantContext;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Vctrs\Plugins\VbLookerStudio\Http\Controllers\Admin\AdminController;
+use Vctrs\Plugins\VbLookerStudio\Http\Controllers\Concerns\LinksReports;
 use Vctrs\Plugins\VbLookerStudio\Models\LookerStudioReport;
 
 class ReportAdminController extends AdminController
 {
+    use LinksReports;
+
+    /**
+     * Admin soft-delete parity with ReportController::destroy: after the base
+     * soft-delete succeeds, remove the report's entity_references edges so a
+     * deleted report stops appearing in sibling plugins' forTarget reads.
+     * (restore() intentionally does NOT re-create edges — deferred backlog item.)
+     */
+    public function softDelete(Request $request, string $id): JsonResponse
+    {
+        $response = parent::softDelete($request, $id);
+        $this->unlinkAllEdges(app(TenantContext::class), $id);
+
+        return $response;
+    }
+
     protected function model(): string
     {
         return LookerStudioReport::class;
