@@ -24,7 +24,43 @@ class StoreReportRequest extends FormRequest
             'description' => 'nullable|string|max:2000',
             'category' => 'nullable|string|max:100',
             'displayOrder' => 'nullable|integer|min:0',
+            'filterParam' => ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z0-9_]+$/'],
         ];
+    }
+
+    /**
+     * Guided capture: widen accepted INPUT (an <iframe> snippet or a share link) to the
+     * canonical embed URL BEFORE the strict EMBED_URL_PATTERN validates it. The regex
+     * stays the final security gate — a foreign host or malformed shape still fails.
+     */
+    public static function normalizeEmbedInput(?string $raw): ?string
+    {
+        if ($raw === null) {
+            return null;
+        }
+        $s = trim($raw);
+        if ($s === '') {
+            return $s;
+        }
+        // 1. <iframe … src="…"> snippet → extract the src.
+        if (stripos($s, '<iframe') !== false && preg_match('/\bsrc\s*=\s*["\']([^"\']+)["\']/i', $s, $m) === 1) {
+            $s = trim($m[1]);
+        }
+        // 2. Share/report link (no /embed/) → rewrite to the embed form.
+        $s = preg_replace(
+            '#^(https://(?:lookerstudio|datastudio)\.google\.com)/reporting/#i',
+            '$1/embed/reporting/',
+            $s,
+        );
+
+        return $s;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('embedUrl')) {
+            $this->merge(['embedUrl' => self::normalizeEmbedInput($this->input('embedUrl'))]);
+        }
     }
 
     public function messages(): array

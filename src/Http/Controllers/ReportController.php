@@ -51,6 +51,7 @@ class ReportController extends Controller
                 'description' => $r->description,
                 'category' => $r->category,
                 'display_order' => (int) ($r->displayOrder ?? 0),
+                'filter_param' => $r->filterParam,
                 'created_by' => $uid,
             ]);
         });
@@ -76,6 +77,7 @@ class ReportController extends Controller
                 'description' => $r->description,
                 'category' => $r->category,
                 'display_order' => (int) ($r->displayOrder ?? $report->display_order),
+                'filter_param' => $r->filterParam,
                 'edited_at' => now(),
                 'edited_by_id' => $uid,
                 'edit_count' => $report->edit_count + 1,
@@ -162,6 +164,7 @@ class ReportController extends Controller
             'description' => $r->description,
             'category' => $r->category,
             'embed_url' => $r->embed_url,
+            'filter_param' => $r->filter_param,
             'display_order' => $r->display_order,
         ];
     }
