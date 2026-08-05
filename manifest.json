@@ -25,7 +25,7 @@
     { "key": "looker-studio", "label": "Looker Studio", "href": "/dashboard/plugins/vb-looker-studio/view", "icon": "barChart" }
   ],
   "widgets": [
-    { "key": "looker-studio.reportCount", "title": "Looker Studio reports", "permission": "looker-studio.view.rooftop" }
+    { "key": "looker-studio.reportCount", "title": "Looker Studio reports", "permission": "looker-studio.view.rooftop", "route": "/dashboard/plugins/vb-looker-studio/view" }
   ],
   "distribution": "extracted"
 }

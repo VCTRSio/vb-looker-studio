@@ -7,6 +7,7 @@ namespace Vctrs\Plugins\VbLookerStudio\Http\Controllers;
 use App\Audit\AuditContext;
 use App\Http\Controllers\Controller;
 use App\Support\ApiResponse;
+use App\Support\EntityReferenceService;
 use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,6 +17,7 @@ use Vctrs\Plugins\VbLookerStudio\Http\Requests\ReorderReportsRequest;
 use Vctrs\Plugins\VbLookerStudio\Http\Requests\StoreReportRequest;
 use Vctrs\Plugins\VbLookerStudio\Http\Requests\UpdateReportRequest;
 use Vctrs\Plugins\VbLookerStudio\Models\LookerStudioReport;
+use Vctrs\Plugins\VbLookerStudio\Support\LookerRelation;
 
 /**
  * JSON /api/v1/looker-studio surface for the extracted plugin. The former Inertia
@@ -34,7 +36,36 @@ class ReportController extends Controller
      */
     public function list(): JsonResponse
     {
-        return ApiResponse::success(['reports' => $this->activeReports()]);
+        $ctx = app(TenantContext::class);
+        $reports = LookerStudioReport::query()
+            ->whereNull('deleted_at')
+            ->orderBy('display_order')
+            ->orderBy('name')
+            ->get();
+
+        $ids = $reports->pluck('id')->map(fn ($v) => (string) $v)->all();
+        $edgeMap = app(EntityReferenceService::class)->resolveManyForSources(
+            $ctx->activeTenantType(), $ctx->activeTenantId(), LookerRelation::SOURCE_TYPE, $ids,
+        );
+
+        $labelCache = [];
+        $out = $reports->map(function (LookerStudioReport $rep) use ($edgeMap, $ctx, &$labelCache) {
+            $row = $this->present($rep);
+            $hasParam = $rep->filter_param !== null && $rep->filter_param !== '';
+            $row['links'] = array_map(fn (array $edge): array => [
+                'targetType' => $edge['target_type'],
+                'targetId' => $edge['target_id'],
+                'relation' => $edge['relation'],
+                'label' => $this->resolveLinkLabel($edge, $ctx, $labelCache),
+                'deepLinkUrl' => $hasParam
+                    ? $this->buildDeepLink((string) $rep->embed_url, (string) $rep->filter_param, $edge['target_id'])
+                    : null,
+            ], $edgeMap[(string) $rep->id] ?? []);
+
+            return $row;
+        })->all();
+
+        return ApiResponse::success(['reports' => $out]);
     }
 
     public function store(StoreReportRequest $r): JsonResponse
@@ -137,20 +168,6 @@ class ReportController extends Controller
         });
 
         return ApiResponse::success(['reordered' => count($order)]);
-    }
-
-    /**
-     * @return list<array<string, mixed>>
-     */
-    private function activeReports(): array
-    {
-        return LookerStudioReport::query()
-            ->whereNull('deleted_at')
-            ->orderBy('display_order')
-            ->orderBy('name')
-            ->get()
-            ->map(fn (LookerStudioReport $r) => $this->present($r))
-            ->all();
     }
 
     /**
