@@ -57,7 +57,11 @@ class ReportController extends Controller
                 'targetId' => $edge['target_id'],
                 'relation' => $edge['relation'],
                 'label' => $this->resolveLinkLabel($edge, $ctx, $labelCache),
-                'deepLinkUrl' => $hasParam
+                // The filter_param is a VEHICLE-dimension filter: a deep link pre-filters
+                // the report to a VIN. So only inventory (`about`) edges get a deepLinkUrl.
+                // Staff (`stewarded_by`) edges are ownership tags, not pre-filter links —
+                // stuffing an employee id into the vehicle filter would be semantically wrong.
+                'deepLinkUrl' => $hasParam && $edge['target_type'] === LookerRelation::INVENTORY_TARGET_TYPE
                     ? $this->buildDeepLink((string) $rep->embed_url, (string) $rep->filter_param, $edge['target_id'])
                     : null,
             ], $edgeMap[(string) $rep->id] ?? []);

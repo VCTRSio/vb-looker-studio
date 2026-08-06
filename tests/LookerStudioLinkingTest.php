@@ -131,6 +131,64 @@ it('assigns a staff steward as a stewarded_by edge', function () {
         ->and($edges[0]['relation'])->toBe(LookerRelation::STEWARDED_BY);
 });
 
+it('rejects attaching an inventory VIN that does not resolve in the directory (422)', function () {
+    $user = lsFeatureUser();
+    // Seam available but the VIN resolves to nothing → the edge would be unresolvable.
+    app()->instance(InventoryDirectory::class, new class extends InventoryDirectory {
+        public function search(string $tenantType, string $tenantId, ?string $query = null, ?string $status = 'active', int $limit = 20): array
+        {
+            return [];
+        }
+
+        public function lookupByVin(string $tenantType, string $tenantId, string $vin): ?array
+        {
+            return null;
+        }
+    });
+    $reportId = lsMakeReport($user);
+
+    $this->actingAs($user)->postJson("/api/v1/looker-studio/reports/{$reportId}/links", [
+        'targetType' => 'inventory.vehicle', 'targetId' => '1HGCM82633A004352',
+    ])->assertStatus(422);
+    expect(lsEdges($reportId))->toBe([]);
+});
+
+it('rejects attaching a staff id that does not resolve in the directory (422)', function () {
+    $user = lsFeatureUser();
+    app()->instance(StaffDirectory::class, new class extends StaffDirectory {
+        public function listAssignable(string $tenantType, string $tenantId, ?string $departmentId = null, ?string $search = null, int $limit = 100): array
+        {
+            return [];
+        }
+
+        public function lookup(string $tenantType, string $tenantId, string $id): ?array
+        {
+            return null;
+        }
+    });
+    $reportId = lsMakeReport($user);
+
+    $this->actingAs($user)->postJson("/api/v1/looker-studio/reports/{$reportId}/links", [
+        'targetType' => 'staff.employee', 'targetId' => 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    ])->assertStatus(422);
+    expect(lsEdges($reportId))->toBe([]);
+});
+
+it('rejects attaching when the sibling directory seam is unavailable (422)', function () {
+    $user = lsFeatureUser();
+    // No inventory/staff seam bound → attach must 422 rather than persist an
+    // edge no directory can resolve.
+    $reportId = lsMakeReport($user);
+
+    $this->actingAs($user)->postJson("/api/v1/looker-studio/reports/{$reportId}/links", [
+        'targetType' => 'inventory.vehicle', 'targetId' => '1HGCM82633A004352',
+    ])->assertStatus(422);
+    $this->actingAs($user)->postJson("/api/v1/looker-studio/reports/{$reportId}/links", [
+        'targetType' => 'staff.employee', 'targetId' => 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    ])->assertStatus(422);
+    expect(lsEdges($reportId))->toBe([]);
+});
+
 it('rejects an unknown targetType', function () {
     $user = lsFeatureUser();
     $reportId = lsMakeReport($user);

@@ -46,7 +46,11 @@ it('resolves link labels + a deep link when filter_param is set', function () {
     // Deep link carries Looker's ?params={"ds_vin":"<VIN>"} (URL-encoded).
     expect($inv['deepLinkUrl'])->toContain('params=');
     expect(urldecode($inv['deepLinkUrl']))->toContain('{"ds_vin":"1HGCM82633A004352"}');
-    expect($links->firstWhere('targetType', 'staff.employee')['label'])->toBe('Sam Steward');
+    $staff = $links->firstWhere('targetType', 'staff.employee');
+    expect($staff['label'])->toBe('Sam Steward');
+    // filter_param is a VEHICLE-dimension filter: a staff edge is an ownership tag, not a
+    // pre-filter link, so it must NOT carry a deepLinkUrl even when filter_param is set.
+    expect($staff['deepLinkUrl'])->toBeNull();
 });
 
 it('returns a null deepLinkUrl when the report has no filter_param, and empty links with no edges', function () {

@@ -2,6 +2,29 @@
 
 All notable changes to Looker Studio are documented here.
 
+## [1.1.1] - 2026-08-05
+
+### Fixed
+- Contextual deep-link now only applies to the inventory (`about`) relation. The
+  `filter_param` is a vehicle-dimension filter, so a report's `deepLinkUrl` is
+  emitted only for linked inventory vehicles (pre-filtered by VIN). Staff
+  (`stewarded_by`) edges are ownership tags and now carry a null `deepLinkUrl`
+  rather than a semantically-wrong URL that stuffed an employee id into the
+  vehicle filter.
+- Attaching a link (`POST /reports/{id}/links`) now verifies the target actually
+  exists in its sibling directory before creating the edge — an inventory VIN
+  must resolve via `InventoryDirectory::lookupByVin`, a staff id via
+  `StaffDirectory::lookup` — and returns 422 otherwise. If the required sibling
+  directory seam is unavailable the request also 422s, so a manage-gated direct
+  API call can no longer create an edge to a bogus / unresolvable id.
+
+### Notes
+- Restoring a soft-deleted report does not re-create its inventory/staff links.
+  A looker report retains no per-link source column (unlike spreadsheets'
+  `vault_document_id`); the `entity_references` edges were the only store of the
+  tags, so once soft-delete removes them they are unrecoverable in-plugin and a
+  restored report comes back untagged. This matches the spreadsheets precedent.
+
 ## [1.1.0] - 2026-08-05
 
 ### Added

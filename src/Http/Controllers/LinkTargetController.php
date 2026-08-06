@@ -11,6 +11,7 @@ use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Vctrs\Plugins\InventoryHub\InventoryDirectory;
 use Vctrs\Plugins\StaffHub\StaffDirectory;
 use Vctrs\Plugins\VbLookerStudio\Models\LookerStudioReport;
@@ -68,6 +69,12 @@ class LinkTargetController extends Controller
         $ctx = app(TenantContext::class);
         LookerStudioReport::query()->whereNull('deleted_at')->findOrFail($id);
 
+        // Shape validation (validated()) only proves the id is well-formed. Confirm it
+        // actually resolves in its sibling directory so a manage-gated direct API call
+        // cannot create an edge to a bogus id (which would later resolve to a null label).
+        // An unavailable seam 422s too, rather than persisting an unresolvable edge.
+        $this->assertTargetExists($ctx, $targetType, $targetId);
+
         DB::transaction(function () use ($ctx, $id, $targetType, $targetId) {
             app(EntityReferenceService::class)->link(
                 $ctx->activeTenantType(), $ctx->activeTenantId(),
@@ -78,6 +85,33 @@ class LinkTargetController extends Controller
         });
 
         return ApiResponse::success(['linked' => true]);
+    }
+
+    /**
+     * Confirm the target id resolves in its sibling directory (and that the seam is
+     * available). Throws a 422 ValidationException otherwise — never persists an edge
+     * to an id that no directory can resolve.
+     */
+    private function assertTargetExists(TenantContext $ctx, string $targetType, string $targetId): void
+    {
+        $tt = $ctx->activeTenantType();
+        $tid = $ctx->activeTenantId();
+
+        if ($targetType === LookerRelation::INVENTORY_TARGET_TYPE) {
+            if (! $this->inventoryAvailable()) {
+                throw ValidationException::withMessages(['targetId' => 'Inventory directory is unavailable.']);
+            }
+            if (app(InventoryDirectory::class)->lookupByVin($tt, $tid, $targetId) === null) {
+                throw ValidationException::withMessages(['targetId' => 'No inventory vehicle matches that VIN.']);
+            }
+        } elseif ($targetType === LookerRelation::STAFF_TARGET_TYPE) {
+            if (! $this->staffAvailable()) {
+                throw ValidationException::withMessages(['targetId' => 'Staff directory is unavailable.']);
+            }
+            if (app(StaffDirectory::class)->lookup($tt, $tid, $targetId) === null) {
+                throw ValidationException::withMessages(['targetId' => 'No staff employee matches that id.']);
+            }
+        }
     }
 
     public function detach(Request $request, string $id): JsonResponse
@@ -97,7 +131,7 @@ class LinkTargetController extends Controller
     }
 
     /**
-     * @return array{0: string, 1: string}  [targetType, normalized targetId]
+     * @return array{0: string, 1: string} [targetType, normalized targetId]
      */
     private function validated(Request $request): array
     {

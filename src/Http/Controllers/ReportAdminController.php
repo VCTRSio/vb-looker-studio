@@ -19,7 +19,13 @@ class ReportAdminController extends AdminController
      * Admin soft-delete parity with ReportController::destroy: after the base
      * soft-delete succeeds, remove the report's entity_references edges so a
      * deleted report stops appearing in sibling plugins' forTarget reads.
-     * (restore() intentionally does NOT re-create edges — deferred backlog item.)
+     *
+     * restore() (inherited from AdminController) does NOT re-create these edges, and
+     * cannot: unlike spreadsheets' retained vault_document_id, a looker report carries
+     * no per-link source column — the entity_references edges themselves were the only
+     * store of the inventory/staff tags, so once unlinkAllEdges() drops them the tags are
+     * unrecoverable in-plugin. A restored report comes back untagged; the operator must
+     * re-link. This matches the spreadsheets inventory/staff restore precedent.
      */
     public function softDelete(Request $request, string $id): JsonResponse
     {
