@@ -16,6 +16,7 @@ declare(strict_types=1);
  */
 
 use App\Support\EntityRelation;
+use App\Support\EntityType;
 use Vctrs\Plugins\VbLookerStudio\Support\LookerRelation;
 
 require_once __DIR__.'/ls_bootstrap.php';
@@ -39,8 +40,21 @@ it('uses relations core recognises as valid', function () {
         ->and(EntityRelation::isValid(LookerRelation::STEWARDED_BY))->toBeTrue();
 });
 
-it('keeps the entity-type constants plugin-local (core has no registry for them)', function () {
+it('pins the on-disk entity-type strings the plugin writes', function () {
     expect(LookerRelation::SOURCE_TYPE)->toBe('vb-looker-studio.report')
         ->and(LookerRelation::INVENTORY_TARGET_TYPE)->toBe('inventory.vehicle')
         ->and(LookerRelation::STAFF_TARGET_TYPE)->toBe('staff.employee');
+});
+
+it('aliases the core EntityType registry for its target types', function () {
+    expect(LookerRelation::INVENTORY_TARGET_TYPE)->toBe(EntityType::INVENTORY_VEHICLE)
+        ->and(LookerRelation::STAFF_TARGET_TYPE)->toBe(EntityType::STAFF_EMPLOYEE)
+        ->and(EntityType::isValid(LookerRelation::INVENTORY_TARGET_TYPE))->toBeTrue()
+        ->and(EntityType::isValid(LookerRelation::STAFF_TARGET_TYPE))->toBeTrue();
+});
+
+it('keeps the plugin-owned source type out of the core registry', function () {
+    // Source types are namespaced to this plugin; EntityType catalogs only the
+    // shared cross-plugin nouns, so this one is correctly absent.
+    expect(EntityType::isValid(LookerRelation::SOURCE_TYPE))->toBeFalse();
 });
