@@ -2,6 +2,35 @@
 
 All notable changes to Looker Studio are documented here.
 
+## [1.1.2] - 2026-08-17
+
+Source-hygiene release. No behaviour change, no schema change, no stored-data change.
+
+### Changed
+
+- **Relation vocabulary now aliases core.** `LookerRelation::ABOUT` and `::STEWARDED_BY`
+  reference `App\Support\EntityRelation`'s constants instead of redeclaring their string
+  literals. Track-B S1 promoted this vocabulary into core with byte-identical values, so
+  this is a no-op on disk — every existing `entity_references.relation` row is unaffected
+  and no migration is required. `SOURCE_TYPE` / `*_TARGET_TYPE` stay plugin-local: they
+  are entity-type identifiers, not relations, and core has no registry for them.
+  `EntityReferenceService::link()` still does not validate against the registry, so this
+  remains a canonical vocabulary rather than a gate.
+
+### Fixed
+
+- **Test mocks track the current core `StaffDirectory` seam.** Track-B S4 added a fourth
+  `bool $includePii = false` parameter to `StaffDirectory::lookup()`. The three anonymous
+  `StaffDirectory` subclasses in `LookerStudioLinkingTest` and `LookerStudioLinkReadTest`
+  still declared the old 3-argument signature, which raised a fatal
+  "declaration must be compatible" error against core ≥ `3eaaca0`. Signatures updated.
+  Test-only — no shipped source was affected.
+
+### Added
+
+- `LookerStudioRelationVocabTest` pins the literal on-disk relation strings, so a future
+  change to a core constant's value cannot silently rewrite the edges this plugin writes.
+
 ## [1.1.1] - 2026-08-05
 
 ### Fixed
